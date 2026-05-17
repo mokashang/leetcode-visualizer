@@ -1,0 +1,2401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LeetCode 代码可视化</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css">
+<style>
+  :root {
+    --bg: #1e1e2e;
+    --bg-2: #282838;
+    --bg-3: #313145;
+    --fg: #d9e0ee;
+    --fg-dim: #8a8aa5;
+    --accent: #89b4fa;
+    --accent-2: #f5c2e7;
+    --green: #a6e3a1;
+    --yellow: #f9e2af;
+    --red: #f38ba8;
+    --orange: #fab387;
+    --border: #44475a;
+    --highlight: rgba(245, 194, 231, 0.18);
+    --changed: rgba(166, 227, 161, 0.22);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    background: var(--bg); color: var(--fg);
+    overflow: hidden;
+  }
+  body {
+    display: flex; flex-direction: column;
+  }
+  header {
+    flex: 0 0 auto;
+    padding: 10px 16px;
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 12px;
+  }
+  header h1 {
+    font-size: 16px; margin: 0; font-weight: 600;
+  }
+  header .actions {
+    margin-left: auto;
+    display: flex; align-items: center; gap: 8px;
+  }
+  select, button {
+    background: var(--bg-3); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 12px; font-size: 13px; cursor: pointer;
+    font-family: inherit;
+  }
+  button:hover, select:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--bg); font-weight: 600; }
+  button.primary:hover { background: var(--accent-2); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  #status {
+    font-size: 12px; color: var(--fg-dim);
+    min-width: 180px; text-align: right;
+  }
+  #status.error { color: var(--red); }
+  #status.ok { color: var(--green); }
+
+  main {
+    flex: 1 1 auto;
+    display: flex;
+    min-height: 0;
+  }
+  #editorPane {
+    flex: 0 0 45%;
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    min-width: 0;
+  }
+  #codeArea {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex; flex-direction: column;
+  }
+  .CodeMirror {
+    height: 100% !important;
+    flex: 1 1 auto;
+    font-size: 13px;
+    font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  #inputArea {
+    flex: 0 0 auto;
+    height: 130px;
+    display: flex; flex-direction: column;
+    border-top: 1px solid var(--border);
+    background: var(--bg-2);
+  }
+  #inputHeader {
+    flex: 0 0 auto;
+    padding: 5px 10px;
+    font-size: 11px;
+    color: var(--fg-dim);
+    background: var(--bg-3);
+    border-bottom: 1px solid var(--border);
+    display: flex; gap: 8px; align-items: baseline;
+  }
+  #inputLabel { font-weight: 600; color: var(--fg); }
+  #signatureHint {
+    color: var(--accent);
+    font-family: "SF Mono", "JetBrains Mono", Menlo, monospace;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    flex: 1 1 auto;
+  }
+  #signatureHint.empty { color: var(--fg-dim); font-style: italic; font-family: inherit; }
+  #inputEditor {
+    flex: 1 1 auto;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "SF Mono", "JetBrains Mono", Menlo, monospace;
+    font-size: 12.5px;
+    padding: 8px 12px;
+    border: none;
+    outline: none;
+    resize: none;
+  }
+  #inputEditor::placeholder { color: var(--fg-dim); }
+  .CodeMirror .current-line {
+    background: var(--highlight) !important;
+  }
+  .CodeMirror .returned-line {
+    background: rgba(166, 227, 161, 0.15) !important;
+  }
+  .CodeMirror .error-line {
+    background: rgba(243, 139, 168, 0.25) !important;
+  }
+
+  #vizPane {
+    flex: 1 1 auto;
+    display: flex; flex-direction: column;
+    overflow-y: auto;
+    min-width: 0;
+  }
+  .panel {
+    border-bottom: 1px solid var(--border);
+    padding: 8px 12px;
+  }
+  .panel h3 {
+    margin: 0 0 8px 0;
+    font-size: 12px; font-weight: 600;
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .panel .content {
+    font-family: "SF Mono", "JetBrains Mono", Menlo, monospace;
+    font-size: 12.5px;
+  }
+
+  /* Variables */
+  .var-row {
+    padding: 3px 6px;
+    border-radius: 4px;
+    display: flex; gap: 8px; align-items: baseline;
+    flex-wrap: wrap;
+  }
+  .var-row.changed {
+    background: var(--changed);
+    animation: flash 0.6s ease-out;
+  }
+  @keyframes flash {
+    0% { background: rgba(166, 227, 161, 0.6); }
+    100% { background: var(--changed); }
+  }
+  .var-name { color: var(--accent); font-weight: 600; }
+  .var-value { color: var(--fg); word-break: break-all; }
+
+  /* Value type colors */
+  .t-none { color: var(--fg-dim); font-style: italic; }
+  .t-bool { color: var(--orange); }
+  .t-int, .t-float { color: var(--yellow); }
+  .t-str { color: var(--green); }
+  .t-obj { color: var(--accent-2); }
+
+  /* Data structure cards */
+  .viz-card {
+    margin-bottom: 12px;
+    padding: 8px;
+    background: var(--bg-2);
+    border-radius: 6px;
+    border: 1px solid var(--border);
+  }
+  .viz-card h4 {
+    margin: 0 0 6px 0;
+    font-size: 12px;
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .viz-card .type-tag {
+    font-size: 10px;
+    color: var(--fg-dim);
+    margin-left: 6px;
+    font-weight: normal;
+  }
+
+  /* Array */
+  .arr-container {
+    display: inline-block;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .arr-cells {
+    display: flex;
+  }
+  .arr-cell {
+    min-width: 36px; height: 32px;
+    border: 1px solid var(--border);
+    background: var(--bg-3);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 600;
+    margin-right: -1px;
+    padding: 0 6px;
+  }
+  .arr-cell.changed { background: var(--changed); }
+  .arr-indices {
+    display: flex;
+  }
+  .arr-index {
+    min-width: 36px;
+    text-align: center;
+    font-size: 10px;
+    color: var(--fg-dim);
+    padding-top: 2px;
+  }
+  .arr-pointers {
+    display: flex;
+    min-height: 28px;
+  }
+  .arr-pointer {
+    min-width: 36px;
+    text-align: center;
+    font-size: 10px;
+    color: var(--orange);
+    line-height: 1.2;
+    padding-top: 2px;
+  }
+  .arr-pointer .arrow { color: var(--orange); font-size: 14px; }
+
+  /* Grid (2D array) */
+  .grid-table {
+    border-collapse: collapse;
+  }
+  .grid-table td {
+    min-width: 32px; height: 32px;
+    border: 1px solid var(--border);
+    background: var(--bg-3);
+    text-align: center;
+    padding: 0 4px;
+    font-weight: 600;
+  }
+  .grid-table td.zero { color: var(--fg-dim); }
+  .grid-row-label, .grid-col-label {
+    color: var(--fg-dim); font-size: 10px;
+    background: transparent !important;
+    border: none !important;
+    font-weight: normal !important;
+  }
+
+  /* Dict */
+  .dict-table {
+    border-collapse: collapse;
+  }
+  .dict-table td {
+    padding: 3px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .dict-table td:nth-child(1) { color: var(--accent); }
+  .dict-table td:nth-child(2) { color: var(--fg-dim); padding: 0 4px; }
+  .dict-table td:nth-child(3) { color: var(--fg); }
+
+  /* Set */
+  .set-container {
+    display: flex; flex-wrap: wrap; gap: 4px;
+  }
+  .set-cell {
+    padding: 3px 10px;
+    background: var(--bg-3);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-weight: 600;
+  }
+
+  /* Linked list */
+  .ll-container {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  }
+  .ll-node {
+    padding: 4px 12px;
+    background: var(--bg-3);
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    font-weight: 600;
+  }
+  .ll-arrow {
+    color: var(--accent);
+    font-size: 16px;
+  }
+  .ll-null { color: var(--fg-dim); }
+  .ll-cycle { color: var(--red); font-weight: 600; }
+
+  /* Tree */
+  .tree-svg .tree-node { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+  .tree-svg .tree-node-text { fill: var(--bg); font-weight: 600; font-size: 12px; }
+  .tree-svg .tree-edge { stroke: var(--fg-dim); stroke-width: 1.5; }
+
+  /* Call stack */
+  .stack-frame {
+    background: var(--bg-2);
+    border-left: 3px solid var(--accent);
+    padding: 6px 10px;
+    margin-bottom: 6px;
+    border-radius: 0 4px 4px 0;
+  }
+  .stack-frame.current {
+    border-left-color: var(--accent-2);
+    background: var(--bg-3);
+  }
+  .stack-frame-header {
+    font-weight: 600;
+    color: var(--accent);
+    font-size: 12px;
+  }
+  .stack-frame-line {
+    color: var(--fg-dim);
+    font-size: 11px;
+  }
+  .stack-frame-locals {
+    font-size: 11px;
+    margin-top: 4px;
+    color: var(--fg-dim);
+  }
+
+  /* Output */
+  #outputView {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+    color: var(--green);
+    max-height: 140px;
+    overflow-y: auto;
+    background: var(--bg-2);
+    padding: 8px;
+    border-radius: 4px;
+  }
+  #outputView:empty::before {
+    content: "(无输出)";
+    color: var(--fg-dim);
+    font-style: italic;
+  }
+
+  /* Controls */
+  footer {
+    flex: 0 0 auto;
+    padding: 10px 16px;
+    background: var(--bg-2);
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+  }
+  footer button {
+    min-width: 36px;
+    padding: 6px 10px;
+    font-size: 14px;
+  }
+  .step-info {
+    font-size: 12px;
+    color: var(--fg-dim);
+    min-width: 110px;
+  }
+  .step-info b { color: var(--fg); }
+  #scrubber {
+    flex: 1 1 auto;
+    accent-color: var(--accent);
+  }
+  .speed-label {
+    font-size: 12px; color: var(--fg-dim);
+  }
+
+  /* Error display */
+  .error-banner {
+    background: rgba(243, 139, 168, 0.15);
+    border: 1px solid var(--red);
+    color: var(--red);
+    padding: 8px 12px;
+    border-radius: 4px;
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+
+  /* Empty state */
+  .empty {
+    color: var(--fg-dim);
+    font-style: italic;
+    font-size: 12px;
+    padding: 4px 6px;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--fg-dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔍 LeetCode 代码可视化</h1>
+  <div class="actions">
+    <select id="langSelect" title="语言">
+      <option value="python">Python</option>
+      <option value="cpp">C++</option>
+    </select>
+    <select id="exampleSelect">
+      <option value="">— 加载示例 —</option>
+    </select>
+    <button id="runBtn" class="primary">▶ 运行</button>
+    <span id="status">正在加载 Python 运行时…</span>
+  </div>
+</header>
+
+<main>
+  <div id="editorPane">
+    <div id="codeArea">
+      <textarea id="codeEditor"></textarea>
+    </div>
+    <div id="inputArea">
+      <div id="inputHeader">
+        <span id="inputLabel">输入</span>
+        <span id="signatureHint" class="empty">每行一个参数值（LeetCode 格式）</span>
+      </div>
+      <textarea id="inputEditor" spellcheck="false"></textarea>
+    </div>
+  </div>
+  <div id="vizPane">
+    <section class="panel">
+      <h3>变量（当前作用域）</h3>
+      <div id="variablesView" class="content">
+        <div class="empty">运行代码后在此查看</div>
+      </div>
+    </section>
+    <section class="panel">
+      <h3>数据结构</h3>
+      <div id="dataStructuresView" class="content">
+        <div class="empty">自动识别数组 / 字典 / 链表 / 树等</div>
+      </div>
+    </section>
+    <section class="panel">
+      <h3>调用栈</h3>
+      <div id="callStackView" class="content">
+        <div class="empty">—</div>
+      </div>
+    </section>
+    <section class="panel">
+      <h3>输出 (stdout)</h3>
+      <pre id="outputView" class="content"></pre>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <button id="firstBtn" title="跳到开头 (Home)">⏮</button>
+  <button id="prevBtn" title="上一步 (←)">◀</button>
+  <button id="playBtn" title="自动播放 (Space)">▶</button>
+  <button id="nextBtn" title="下一步 (→)">▶</button>
+  <button id="lastBtn" title="跳到结尾 (End)">⏭</button>
+  <span class="step-info">步骤 <b id="stepCurrent">0</b> / <b id="stepTotal">0</b></span>
+  <input type="range" id="scrubber" min="0" max="0" value="0" step="1">
+  <span class="speed-label">速度</span>
+  <select id="speedSelect">
+    <option value="1500">0.25x</option>
+    <option value="800">0.5x</option>
+    <option value="400" selected>1x</option>
+    <option value="200">2x</option>
+    <option value="80">5x</option>
+    <option value="30">10x</option>
+  </select>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/clike/clike.min.js"></script>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+
+<script>
+/* =========================================================================
+ * Examples (per language) — each has `code` (Solution class only) and
+ * `input` (LeetCode-style, one value per line)
+ * ========================================================================= */
+const EXAMPLES = {
+  python: {
+    twoSum: {
+      label: "两数之和",
+      code: `class Solution:
+    def twoSum(self, nums, target):
+        for i in range(len(nums)):
+            for j in range(i + 1, len(nums)):
+                if nums[i] + nums[j] == target:
+                    return [i, j]
+        return []
+`,
+      input: `[2, 7, 11, 15]
+9`,
+    },
+    reverseList: {
+      label: "反转链表",
+      code: `class Solution:
+    def reverseList(self, head):
+        prev = None
+        curr = head
+        while curr:
+            nxt = curr.next
+            curr.next = prev
+            prev = curr
+            curr = nxt
+        return prev
+`,
+      input: `[1, 2, 3, 4, 5]`,
+    },
+    maxDepth: {
+      label: "二叉树最大深度",
+      code: `class Solution:
+    def maxDepth(self, root):
+        if not root:
+            return 0
+        left = self.maxDepth(root.left)
+        right = self.maxDepth(root.right)
+        return max(left, right) + 1
+`,
+      input: `[3, 9, 20, null, null, 15, 7]`,
+    },
+    lis: {
+      label: "最长递增子序列（DP）",
+      code: `class Solution:
+    def lengthOfLIS(self, nums):
+        n = len(nums)
+        dp = [1] * n
+        for i in range(1, n):
+            for j in range(i):
+                if nums[j] < nums[i]:
+                    dp[i] = max(dp[i], dp[j] + 1)
+        return max(dp)
+`,
+      input: `[10, 9, 2, 5, 3, 7, 101, 18]`,
+    },
+    numIslands: {
+      label: "岛屿数量（DFS）",
+      code: `class Solution:
+    def numIslands(self, grid):
+        if not grid:
+            return 0
+        m, n = len(grid), len(grid[0])
+        count = 0
+
+        def dfs(r, c):
+            if r < 0 or r >= m or c < 0 or c >= n or grid[r][c] != "1":
+                return
+            grid[r][c] = "#"
+            dfs(r + 1, c)
+            dfs(r - 1, c)
+            dfs(r, c + 1)
+            dfs(r, c - 1)
+
+        for r in range(m):
+            for c in range(n):
+                if grid[r][c] == "1":
+                    count += 1
+                    dfs(r, c)
+        return count
+`,
+      input: `[["1","1","0","0","0"],["1","1","0","0","0"],["0","0","1","0","0"],["0","0","0","1","1"]]`,
+    },
+    validParen: {
+      label: "有效括号（栈）",
+      code: `class Solution:
+    def isValid(self, s):
+        stack = []
+        pairs = {")": "(", "]": "[", "}": "{"}
+        for ch in s:
+            if ch in "([{":
+                stack.append(ch)
+            else:
+                if not stack or stack[-1] != pairs[ch]:
+                    return False
+                stack.pop()
+        return not stack
+`,
+      input: `"({[]})"`,
+    },
+    longestOnes: {
+      label: "替换后最长连续 1（滑窗）",
+      code: `class Solution:
+    def longestOnes(self, nums, k):
+        left = 0
+        maxCount = 0
+        length = 0
+        for right in range(len(nums)):
+            if nums[right] == 0:
+                maxCount += 1
+            while maxCount > k:
+                if nums[left] == 0:
+                    maxCount -= 1
+                left += 1
+            length = max(length, right - left + 1)
+        return length
+`,
+      input: `[1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0]
+2`,
+    },
+  },
+
+  cpp: {
+    twoSum: {
+      label: "两数之和（vector）",
+      code: `class Solution {
+public:
+    vector<int> twoSum(vector<int>& nums, int target) {
+        for (int i = 0; i < (int)nums.size(); i++) {
+            for (int j = i + 1; j < (int)nums.size(); j++) {
+                if (nums[i] + nums[j] == target) return {i, j};
+            }
+        }
+        return {};
+    }
+};
+`,
+      input: `[3, 2, 4]
+6`,
+    },
+    reverseList: {
+      label: "反转链表（ListNode*）",
+      code: `class Solution {
+public:
+    ListNode* reverseList(ListNode* head) {
+        ListNode* prev = nullptr;
+        ListNode* curr = head;
+        while (curr) {
+            ListNode* nxt = curr->next;
+            curr->next = prev;
+            prev = curr;
+            curr = nxt;
+        }
+        return prev;
+    }
+};
+`,
+      input: `[1, 2, 3, 4, 5]`,
+    },
+    maxDepth: {
+      label: "二叉树最大深度（TreeNode*）",
+      code: `class Solution {
+public:
+    int maxDepth(TreeNode* root) {
+        if (!root) return 0;
+        int left = maxDepth(root->left);
+        int right = maxDepth(root->right);
+        return max(left, right) + 1;
+    }
+};
+`,
+      input: `[3, 9, 20, null, null, 15, 7]`,
+    },
+    lis: {
+      label: "最长递增子序列（DP）",
+      code: `class Solution {
+public:
+    int lengthOfLIS(vector<int>& nums) {
+        int n = nums.size();
+        vector<int> dp(n, 1);
+        for (int i = 1; i < n; i++) {
+            for (int j = 0; j < i; j++) {
+                if (nums[j] < nums[i]) {
+                    dp[i] = max(dp[i], dp[j] + 1);
+                }
+            }
+        }
+        return *max_element(dp.begin(), dp.end());
+    }
+};
+`,
+      input: `[10, 9, 2, 5, 3, 7, 101, 18]`,
+    },
+    numIslands: {
+      label: "岛屿数量（DFS）",
+      code: `class Solution {
+public:
+    int m, n;
+    void dfs(vector<vector<char>>& g, int r, int c) {
+        if (r < 0 || r >= m || c < 0 || c >= n || g[r][c] != '1') return;
+        g[r][c] = '#';
+        dfs(g, r+1, c); dfs(g, r-1, c);
+        dfs(g, r, c+1); dfs(g, r, c-1);
+    }
+    int numIslands(vector<vector<char>>& grid) {
+        m = grid.size(); n = grid[0].size();
+        int count = 0;
+        for (int r = 0; r < m; r++) {
+            for (int c = 0; c < n; c++) {
+                if (grid[r][c] == '1') {
+                    count++;
+                    dfs(grid, r, c);
+                }
+            }
+        }
+        return count;
+    }
+};
+`,
+      input: `[["1","1","0","0","0"],["1","1","0","0","0"],["0","0","1","0","0"],["0","0","0","1","1"]]`,
+    },
+    validParen: {
+      label: "有效括号（stack + map）",
+      code: `class Solution {
+public:
+    bool isValid(string s) {
+        stack<char> stk;
+        unordered_map<char,char> pairs = {{')','('}, {']','['}, {'}','{'}};
+        for (char ch : s) {
+            if (ch == '(' || ch == '[' || ch == '{') {
+                stk.push(ch);
+            } else {
+                if (stk.empty() || stk.top() != pairs[ch]) return false;
+                stk.pop();
+            }
+        }
+        return stk.empty();
+    }
+};
+`,
+      input: `"({[]})"`,
+    },
+    longestOnes: {
+      label: "替换后最长连续 1（滑窗）",
+      code: `class Solution {
+public:
+    int longestOnes(vector<int>& nums, int k) {
+        int left = 0, right = 0;
+        int maxCount = 0;
+        int length = 0;
+        while (right < (int)nums.size()) {
+            int r = nums[right];
+            right++;
+            if (r == 0) maxCount++;
+            while (maxCount > k) {
+                int l = nums[left];
+                left++;
+                if (l == 0) maxCount--;
+            }
+            length = max(length, right - left);
+        }
+        return length;
+    }
+};
+`,
+      input: `[1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0]
+2`,
+    },
+  },
+};
+
+const DEFAULT_CODE = {
+  python: EXAMPLES.python.twoSum.code,
+  cpp: EXAMPLES.cpp.twoSum.code,
+};
+const DEFAULT_INPUT = {
+  python: EXAMPLES.python.twoSum.input,
+  cpp: EXAMPLES.cpp.twoSum.input,
+};
+
+const CPP_SERVER = "http://127.0.0.1:8765";
+
+/* =========================================================================
+ * Signature parsing — find Solution.<method>(...) and its parameter types
+ * ========================================================================= */
+function parsePythonSignature(code) {
+  // Find: class Solution: ... def <name>(self, p1[: T1], p2[: T2] [= default], ...):
+  const classM = code.match(/^class\s+Solution\b[\s\S]*?:/m);
+  if (!classM) return null;
+  const after = code.slice(classM.index);
+  const defM = after.match(/def\s+(\w+)\s*\(\s*self\s*(?:,([^)]*))?\)\s*(?:->\s*[^:]+)?:/);
+  if (!defM) return null;
+  const methodName = defM[1];
+  if (methodName.startsWith("__")) return null;
+  const rawParams = (defM[2] || "").trim();
+  const params = rawParams ? splitTopLevel(rawParams, ",").map(p => {
+    const t = p.trim();
+    // "name", "name: T", "name: T = default"
+    const colon = t.indexOf(":");
+    const eq = t.indexOf("=");
+    const nameEnd = colon >= 0 ? colon : (eq >= 0 ? eq : t.length);
+    const name = t.slice(0, nameEnd).trim();
+    let type = "";
+    if (colon >= 0) {
+      const typeEnd = eq >= 0 ? eq : t.length;
+      type = t.slice(colon + 1, typeEnd).trim();
+    }
+    return { name, type };
+  }).filter(p => p.name) : [];
+  return { methodName, params, returnType: "" };
+}
+
+function parseCppSignature(code) {
+  // Strip C/C++ comments to avoid false matches
+  const stripped = code
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\/\/[^\n]*/g, " ");
+  // Find class Solution { ... };
+  const classM = stripped.match(/(class|struct)\s+Solution\b[\s\S]*?\{([\s\S]*?)\}\s*;/);
+  if (!classM) return null;
+  const body = classM[2];
+  // Strip access modifier lines
+  let inPublic = (classM[1] === "struct");
+  const lines = body.split("\n");
+  const kept = [];
+  for (const line of lines) {
+    const t = line.trim();
+    if (/^public\s*:/.test(t)) { inPublic = true; continue; }
+    if (/^(private|protected)\s*:/.test(t)) { inPublic = false; continue; }
+    if (inPublic) kept.push(line);
+  }
+  const publicBody = kept.join("\n");
+  // Match: returnType methodName(params) [const] {
+  // returnType can have <>, *, &, spaces. We need to handle template args.
+  const re = /([\w:][\w:<>,\s\*&]*?)\s+(\w+)\s*\(([^)]*)\)\s*(?:const\s*)?\{/g;
+  let m;
+  while ((m = re.exec(publicBody)) !== null) {
+    const ret = m[1].trim();
+    const name = m[2];
+    // Skip constructor / destructor
+    if (name === "Solution" || ret.endsWith("~Solution")) continue;
+    // Skip helper methods? heuristic: pick the first non-helper.
+    const paramsRaw = m[3].trim();
+    const params = paramsRaw ? splitTopLevel(paramsRaw, ",").map(p => parseCppParam(p)) : [];
+    return { methodName: name, params, returnType: ret };
+  }
+  return null;
+}
+
+function parseCppParam(raw) {
+  // "vector<int>& nums" → type="vector<int>&", name="nums"
+  // "const string& s"   → type="const string&", name="s"
+  // "TreeNode* root"    → type="TreeNode*", name="root"
+  const t = raw.trim();
+  // Find last identifier (the name)
+  const m = t.match(/^([\s\S]+?)([A-Za-z_]\w*)\s*$/);
+  if (!m) return { type: t, name: "" };
+  const type = m[1].trim();
+  const name = m[2];
+  return { type, name };
+}
+
+function stripRef(type) {
+  return type.replace(/^const\s+/, "").replace(/\s*&\s*$/, "").trim();
+}
+
+function splitTopLevel(s, sep) {
+  // Split by sep at angle-bracket / paren depth 0
+  const out = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "<" || c === "(" || c === "[") depth++;
+    else if (c === ">" || c === ")" || c === "]") depth--;
+    else if (c === sep && depth === 0) {
+      out.push(s.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(s.slice(start));
+  return out;
+}
+
+/* =========================================================================
+ * Input parsing — each non-empty line is one parameter value
+ * ========================================================================= */
+function parseInputLines(text) {
+  const lines = text.split("\n")
+    .map(l => l.replace(/\r$/, ""))
+    .map(l => l.trim())
+    .filter(l => l && !l.startsWith("#") && !l.startsWith("//"));
+  return lines.map(line => {
+    // Strip optional "name = " prefix
+    let raw = line;
+    if (!/^[\["'\d\-+]/.test(raw) && /^\w+\s*[:=]/.test(raw)) {
+      raw = raw.replace(/^\w+\s*[:=]\s*/, "");
+    }
+    try {
+      return JSON.parse(raw);
+    } catch (_) {
+      try {
+        // Tolerate Python-style: True/False/None, single quotes
+        return JSON.parse(raw
+          .replace(/\bNone\b/g, "null")
+          .replace(/\bTrue\b/g, "true")
+          .replace(/\bFalse\b/g, "false")
+          .replace(/'([^']*)'/g, '"$1"'));
+      } catch (e) {
+        throw new Error(`输入解析失败：「${line}」`);
+      }
+    }
+  });
+}
+
+/* =========================================================================
+ * Code generation — produces an appendable test snippet
+ * ========================================================================= */
+function isLinkedListParam(p) {
+  const t = (p.type || "").toLowerCase();
+  if (t.includes("listnode")) return true;
+  return /^(head|headA|headB|list1|list2|l1|l2)$/i.test(p.name);
+}
+
+function isTreeParam(p) {
+  const t = (p.type || "").toLowerCase();
+  if (t.includes("treenode")) return true;
+  return /^(root|tree)$/i.test(p.name);
+}
+
+function toPyLiteral(v) {
+  if (v === null) return "None";
+  if (v === true) return "True";
+  if (v === false) return "False";
+  if (typeof v === "number") return String(v);
+  if (typeof v === "string") return JSON.stringify(v);
+  if (Array.isArray(v)) return "[" + v.map(toPyLiteral).join(", ") + "]";
+  return JSON.stringify(v);
+}
+
+function generatePythonTest(sig, values) {
+  const lines = ["", "# === auto test ==="];
+  for (let i = 0; i < sig.params.length; i++) {
+    const p = sig.params[i];
+    const v = values[i];
+    let expr;
+    if (isLinkedListParam(p)) {
+      expr = `buildLinkedList(${toPyLiteral(v)})`;
+    } else if (isTreeParam(p)) {
+      expr = `buildTree(${toPyLiteral(v)})`;
+    } else {
+      expr = toPyLiteral(v);
+    }
+    lines.push(`${p.name} = ${expr}`);
+  }
+  const args = sig.params.map(p => p.name).join(", ");
+  lines.push(`_result = Solution().${sig.methodName}(${args})`);
+  lines.push(`printResult(_result)`);
+  return lines.join("\n");
+}
+
+function toCppLiteral(v, type) {
+  type = stripRef(type).trim();
+  // optional<int> handling for tree builder
+  if (type === "optional<int>") {
+    return v === null ? "nullopt" : String(v);
+  }
+  if (type.startsWith("vector<")) {
+    if (!Array.isArray(v)) throw new Error(`类型 ${type} 需要数组，但拿到 ${JSON.stringify(v)}`);
+    const inner = type.slice("vector<".length, -1).trim();
+    return "{" + v.map(x => toCppLiteral(x, inner)).join(", ") + "}";
+  }
+  if (type === "string") {
+    if (typeof v !== "string") throw new Error(`类型 string 需要字符串，但拿到 ${JSON.stringify(v)}`);
+    return JSON.stringify(v);
+  }
+  if (type === "char") {
+    if (typeof v === "string" && v.length >= 1) {
+      const c = v[0];
+      if (c === "'" || c === "\\") return `'\\${c}'`;
+      return `'${c}'`;
+    }
+    if (typeof v === "number") return `'${String.fromCharCode(v)}'`;
+    throw new Error(`类型 char 需要字符，但拿到 ${JSON.stringify(v)}`);
+  }
+  if (type === "bool") {
+    return v ? "true" : "false";
+  }
+  if (/^(int|long|long long|short|size_t|unsigned)$/.test(type)) {
+    return String(v);
+  }
+  if (/^(double|float)$/.test(type)) {
+    return String(v);
+  }
+  // Fallback: just emit JSON-ish
+  if (typeof v === "string") return JSON.stringify(v);
+  if (typeof v === "number") return String(v);
+  return JSON.stringify(v);
+}
+
+function generateCppMain(sig, values) {
+  const decls = [];
+  for (let i = 0; i < sig.params.length; i++) {
+    const p = sig.params[i];
+    const v = values[i];
+    const t = stripRef(p.type);
+    let line;
+    if (t === "ListNode*") {
+      if (!Array.isArray(v)) throw new Error(`参数 ${p.name} 需要数组（链表值）`);
+      line = `    ListNode* ${p.name} = buildLinkedList(${toCppLiteral(v, "vector<int>")});`;
+    } else if (t === "TreeNode*") {
+      if (!Array.isArray(v)) throw new Error(`参数 ${p.name} 需要数组（树的层序遍历）`);
+      line = `    TreeNode* ${p.name} = buildTree(${toCppLiteral(v, "vector<optional<int>>")});`;
+    } else {
+      const lit = toCppLiteral(v, t);
+      line = `    ${t} ${p.name} = ${lit};`;
+    }
+    decls.push(line);
+  }
+  const args = sig.params.map(p => p.name).join(", ");
+  const isVoid = sig.returnType.trim() === "void";
+  const call = isVoid
+    ? `    Solution().${sig.methodName}(${args});`
+    : `    auto __r = Solution().${sig.methodName}(${args});\n    printResult(__r);`;
+  return `\n// === auto-generated test ===\nint main() {\n${decls.join("\n")}\n${call}\n    return 0;\n}\n`;
+}
+
+function hasCppMain(code) {
+  return /\bint\s+main\s*\([^)]*\)\s*\{/.test(
+    code.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ")
+  );
+}
+
+/* =========================================================================
+ * Python tracer (runs inside Pyodide)
+ * ========================================================================= */
+const PYTHON_TRACER = `
+import sys, json
+
+class _Tracer:
+    MAX_STEPS = 5000
+    MAX_DEPTH = 6
+    MAX_LIST = 200
+    MAX_DICT = 100
+    MAX_STR = 200
+
+    def __init__(self):
+        self.trace = []
+        self.output = ""
+        self.error = None
+        self._stopped = False
+
+    # ---------------- serialization ----------------
+    def _ser(self, value, depth=0, seen=None):
+        if seen is None:
+            seen = set()
+        if depth > self.MAX_DEPTH:
+            return {"type": "trunc", "repr": "…"}
+
+        if value is None:
+            return {"type": "None"}
+        if isinstance(value, bool):
+            return {"type": "bool", "value": value}
+        if isinstance(value, int):
+            return {"type": "int", "value": value}
+        if isinstance(value, float):
+            return {"type": "float", "value": value}
+        if isinstance(value, str):
+            v = value
+            if len(v) > self.MAX_STR:
+                v = v[:self.MAX_STR] + "…"
+            return {"type": "str", "value": v}
+        if isinstance(value, bytes):
+            return {"type": "str", "value": repr(value)}
+
+        oid = id(value)
+        if oid in seen:
+            return {"type": "cycle", "repr": "<cycle>"}
+        seen = seen | {oid}
+
+        if isinstance(value, list):
+            items = value[:self.MAX_LIST]
+            return {
+                "type": "list",
+                "items": [self._ser(v, depth + 1, seen) for v in items],
+                "truncated": len(value) > self.MAX_LIST,
+                "length": len(value),
+            }
+        if isinstance(value, tuple):
+            items = value[:self.MAX_LIST]
+            return {
+                "type": "tuple",
+                "items": [self._ser(v, depth + 1, seen) for v in items],
+                "length": len(value),
+            }
+        if isinstance(value, set) or isinstance(value, frozenset):
+            items = list(value)[:self.MAX_DICT]
+            return {
+                "type": "set",
+                "items": [self._ser(v, depth + 1, seen) for v in items],
+                "length": len(value),
+            }
+        if isinstance(value, dict):
+            pairs = list(value.items())[:self.MAX_DICT]
+            return {
+                "type": "dict",
+                "items": [[self._ser(k, depth + 1, seen), self._ser(v, depth + 1, seen)] for k, v in pairs],
+                "length": len(value),
+            }
+
+        cls = type(value).__name__
+
+        # LinkedList detection
+        if cls == "ListNode" and hasattr(value, "val"):
+            nodes = []
+            cur = value
+            visited = set()
+            cycle = False
+            while cur is not None and len(nodes) < 100:
+                if id(cur) in visited:
+                    cycle = True
+                    break
+                visited.add(id(cur))
+                nodes.append(self._ser(cur.val, depth + 1, seen))
+                cur = getattr(cur, "next", None)
+            return {"type": "linkedlist", "nodes": nodes, "cycle": cycle}
+
+        # Tree detection
+        if cls == "TreeNode" and hasattr(value, "val"):
+            return {"type": "tree", "tree": self._tree(value, 0, seen)}
+
+        # Generic object: try __dict__
+        try:
+            d = vars(value)
+            return {
+                "type": "object",
+                "class": cls,
+                "fields": [[k, self._ser(v, depth + 1, seen)] for k, v in list(d.items())[:20]],
+            }
+        except TypeError:
+            pass
+
+        try:
+            return {"type": "object", "class": cls, "repr": repr(value)[:200]}
+        except Exception:
+            return {"type": "object", "class": cls, "repr": "<unrepr-able>"}
+
+    def _tree(self, node, level, seen):
+        if node is None or level > 12:
+            return None
+        return {
+            "val": self._ser(getattr(node, "val", None), 0, seen),
+            "left": self._tree(getattr(node, "left", None), level + 1, seen),
+            "right": self._tree(getattr(node, "right", None), level + 1, seen),
+        }
+
+    def _ser_frame(self, frame):
+        out = {}
+        for name, val in list(frame.f_locals.items()):
+            if name.startswith("__") and name.endswith("__"):
+                continue
+            try:
+                out[name] = self._ser(val)
+            except Exception as e:
+                out[name] = {"type": "object", "class": "?", "repr": "<unserializable: %s>" % e}
+        return out
+
+    # ---------------- tracer ----------------
+    def trace_fn(self, frame, event, arg):
+        if self._stopped:
+            return None
+        if frame.f_code.co_filename != "<user-code>":
+            return None  # don't trace into stdlib / helpers
+        if event not in ("call", "line", "return", "exception"):
+            return self.trace_fn
+
+        if len(self.trace) >= self.MAX_STEPS:
+            self._stopped = True
+            self.trace.append({
+                "event": "limit",
+                "lineno": frame.f_lineno,
+                "function": frame.f_code.co_name,
+                "stack": [],
+                "output": self.output,
+            })
+            return None
+
+        # build stack (newest first)
+        stack = []
+        f = frame
+        while f is not None:
+            if f.f_code.co_filename == "<user-code>":
+                stack.append({
+                    "function": f.f_code.co_name,
+                    "lineno": f.f_lineno,
+                    "locals": self._ser_frame(f),
+                })
+            f = f.f_back
+
+        entry = {
+            "event": event,
+            "lineno": frame.f_lineno,
+            "function": frame.f_code.co_name,
+            "stack": stack,
+            "output": self.output,
+        }
+        if event == "return":
+            entry["return_value"] = self._ser(arg)
+        if event == "exception":
+            try:
+                entry["exc"] = repr(arg[1])
+            except Exception:
+                entry["exc"] = "?"
+        self.trace.append(entry)
+        return self.trace_fn
+
+    # ---------------- stdout capture ----------------
+    def write(self, s):
+        self.output += s
+        return len(s)
+
+    def flush(self):
+        pass
+
+    # ---------------- run ----------------
+    def run(self, code):
+        helpers = """
+class ListNode:
+    def __init__(self, val=0, next=None):
+        self.val = val
+        self.next = next
+    def __repr__(self):
+        return 'ListNode(%r)' % self.val
+
+class TreeNode:
+    def __init__(self, val=0, left=None, right=None):
+        self.val = val
+        self.left = left
+        self.right = right
+    def __repr__(self):
+        return 'TreeNode(%r)' % self.val
+
+def buildLinkedList(vals):
+    if not vals:
+        return None
+    head = ListNode(vals[0])
+    cur = head
+    for v in vals[1:]:
+        cur.next = ListNode(v)
+        cur = cur.next
+    return head
+
+def buildTree(vals):
+    if not vals or vals[0] is None:
+        return None
+    root = TreeNode(vals[0])
+    q = [root]
+    i = 1
+    while q and i < len(vals):
+        node = q.pop(0)
+        if i < len(vals):
+            if vals[i] is not None:
+                node.left = TreeNode(vals[i])
+                q.append(node.left)
+            i += 1
+        if i < len(vals):
+            if vals[i] is not None:
+                node.right = TreeNode(vals[i])
+                q.append(node.right)
+            i += 1
+    return root
+
+def printResult(x):
+    import builtins
+    if isinstance(x, ListNode):
+        out = []
+        seen = set()
+        cur = x
+        while cur is not None and id(cur) not in seen:
+            seen.add(id(cur))
+            out.append(cur.val)
+            cur = cur.next
+        builtins.print(out)
+    elif isinstance(x, TreeNode):
+        out = []
+        q = [x]
+        while q:
+            n = q.pop(0)
+            if n is None:
+                out.append(None)
+            else:
+                out.append(n.val)
+                q.append(n.left)
+                q.append(n.right)
+        while out and out[-1] is None:
+            out.pop()
+        builtins.print(out)
+    else:
+        builtins.print(x)
+"""
+        g = {}
+        exec(compile(helpers, "<helpers>", "exec"), g)
+
+        old_stdout = sys.stdout
+        sys.stdout = self
+        try:
+            try:
+                compiled = compile(code, "<user-code>", "exec")
+            except SyntaxError as e:
+                self.error = {
+                    "type": "SyntaxError",
+                    "message": str(e),
+                    "lineno": e.lineno or 0,
+                }
+                return
+
+            sys.settrace(self.trace_fn)
+            try:
+                exec(compiled, g)
+            except Exception as e:
+                import traceback
+                tb = traceback.extract_tb(sys.exc_info()[2])
+                user_lineno = 0
+                for f in tb:
+                    if f.filename == "<user-code>":
+                        user_lineno = f.lineno
+                self.error = {
+                    "type": type(e).__name__,
+                    "message": str(e),
+                    "lineno": user_lineno,
+                }
+            finally:
+                sys.settrace(None)
+        finally:
+            sys.stdout = old_stdout
+
+    def result(self):
+        return {
+            "trace": self.trace,
+            "output": self.output,
+            "error": self.error,
+        }
+
+
+_tracer_instance = _Tracer()
+
+def run_user_code(code):
+    global _tracer_instance
+    _tracer_instance = _Tracer()
+    _tracer_instance.run(code)
+    return _tracer_instance.result()
+`;
+
+/* =========================================================================
+ * Initialize editor (language-aware)
+ * ========================================================================= */
+const LANG_MODE = {
+  python: "python",
+  cpp: "text/x-c++src",
+};
+const SAVED_LANG_KEY = "leetcode-viz-lang";
+const SAVED_CODE_KEY_PREFIX = "leetcode-viz-code-";
+const SAVED_INPUT_KEY_PREFIX = "leetcode-viz-input-";
+
+let currentLang = localStorage.getItem(SAVED_LANG_KEY) || "python";
+if (!EXAMPLES[currentLang]) currentLang = "python";
+
+const editor = CodeMirror.fromTextArea(document.getElementById("codeEditor"), {
+  mode: LANG_MODE[currentLang],
+  theme: "dracula",
+  lineNumbers: true,
+  indentUnit: 4,
+  tabSize: 4,
+  indentWithTabs: false,
+  lineWrapping: false,
+  styleActiveLine: false,
+});
+
+const inputEditor = document.getElementById("inputEditor");
+
+function savedCodeFor(lang) {
+  return localStorage.getItem(SAVED_CODE_KEY_PREFIX + lang) || DEFAULT_CODE[lang];
+}
+function savedInputFor(lang) {
+  const v = localStorage.getItem(SAVED_INPUT_KEY_PREFIX + lang);
+  return v != null ? v : DEFAULT_INPUT[lang];
+}
+editor.setValue(savedCodeFor(currentLang));
+inputEditor.value = savedInputFor(currentLang);
+editor.on("change", () => {
+  localStorage.setItem(SAVED_CODE_KEY_PREFIX + currentLang, editor.getValue());
+  clearLineHighlights();
+  updateSignatureHint();
+});
+inputEditor.addEventListener("input", () => {
+  localStorage.setItem(SAVED_INPUT_KEY_PREFIX + currentLang, inputEditor.value);
+});
+
+// Update the signature hint label whenever code or language changes
+function updateSignatureHint() {
+  const hintEl = document.getElementById("signatureHint");
+  const code = editor.getValue();
+  const sig = currentLang === "python" ? parsePythonSignature(code) : parseCppSignature(code);
+  if (sig) {
+    const ps = sig.params.map(p => p.type ? `${p.type} ${p.name}` : p.name).join(", ");
+    hintEl.textContent = `${sig.methodName}(${ps})`;
+    hintEl.classList.remove("empty");
+    inputEditor.placeholder = sig.params.map((p, i) =>
+      isLinkedListParam(p) ? "[1,2,3]                # 链表"
+      : isTreeParam(p) ? "[1,2,null,3]           # 树（层序）"
+      : "?  // 第 " + (i + 1) + " 个参数"
+    ).join("\n");
+  } else {
+    if (currentLang === "cpp" && hasCppMain(code)) {
+      hintEl.textContent = "检测到 main()，将直接编译运行（忽略输入）";
+    } else {
+      hintEl.textContent = "未识别到 class Solution — 将原样运行代码";
+    }
+    hintEl.classList.add("empty");
+  }
+}
+
+/* =========================================================================
+ * Pyodide bootstrap (lazy: only when python is the active language)
+ * ========================================================================= */
+let pyodide = null;
+let pyodideLoading = null;
+const runBtn = document.getElementById("runBtn");
+const statusEl = document.getElementById("status");
+
+function setStatus(msg, cls = "") {
+  statusEl.textContent = msg;
+  statusEl.className = cls;
+}
+
+async function ensurePyodide() {
+  if (pyodide) return pyodide;
+  if (pyodideLoading) return pyodideLoading;
+  pyodideLoading = (async () => {
+    setStatus("正在加载 Python 运行时…");
+    pyodide = await loadPyodide();
+    pyodide.runPython(PYTHON_TRACER);
+    return pyodide;
+  })();
+  return pyodideLoading;
+}
+
+/* =========================================================================
+ * C++ server probe
+ * ========================================================================= */
+let cppServerOk = null;  // null = unknown, true = ok, false = down
+async function probeCppServer() {
+  try {
+    const r = await fetch(CPP_SERVER + "/health", { method: "GET" });
+    if (!r.ok) throw 0;
+    const j = await r.json();
+    cppServerOk = !!j.ok;
+    return j;
+  } catch (e) {
+    cppServerOk = false;
+    return null;
+  }
+}
+
+/* =========================================================================
+ * Language switching
+ * ========================================================================= */
+const langSelect = document.getElementById("langSelect");
+langSelect.value = currentLang;
+
+async function switchLanguage(lang, { force } = {}) {
+  if (!force && lang === currentLang) return;
+  currentLang = lang;
+  localStorage.setItem(SAVED_LANG_KEY, lang);
+
+  editor.setOption("mode", LANG_MODE[lang]);
+  editor.setValue(savedCodeFor(lang));
+  inputEditor.value = savedInputFor(lang);
+
+  populateExamples(lang);
+  updateSignatureHint();
+  resetTrace();
+
+  // Report runtime readiness in the status bar. The button stays clickable —
+  // runCode awaits the runtime itself, so a premature click just queues.
+  if (lang === "python") {
+    try {
+      setStatus("Python 加载中…（首次约 5-10 秒）");
+      await ensurePyodide();
+      setStatus("Python 就绪", "ok");
+    } catch (e) {
+      setStatus("Python 加载失败: " + e.message, "error");
+    }
+  } else if (lang === "cpp") {
+    setStatus("正在检测 C++ 服务…");
+    const info = await probeCppServer();
+    if (info) {
+      setStatus(`C++ 就绪 (${info.lldb || "lldb"})`, "ok");
+    } else {
+      setStatus("C++ 服务未启动 — 运行 ./run_cpp_server.sh", "error");
+    }
+  }
+}
+langSelect.addEventListener("change", () => switchLanguage(langSelect.value));
+
+/* =========================================================================
+ * Examples
+ * ========================================================================= */
+function populateExamples(lang) {
+  const sel = document.getElementById("exampleSelect");
+  sel.innerHTML = '<option value="">— 加载示例 —</option>';
+  for (const [key, ex] of Object.entries(EXAMPLES[lang])) {
+    const opt = document.createElement("option");
+    opt.value = key;
+    opt.textContent = ex.label;
+    sel.appendChild(opt);
+  }
+}
+populateExamples(currentLang);
+
+document.getElementById("exampleSelect").addEventListener("change", (e) => {
+  const key = e.target.value;
+  if (!key) return;
+  const ex = EXAMPLES[currentLang][key];
+  if (!ex) return;
+  const cur = editor.getValue().trim();
+  const fresh = DEFAULT_CODE[currentLang].trim();
+  if (cur && cur !== fresh && !confirm("会替换当前代码和输入，确定吗？")) {
+    e.target.value = "";
+    return;
+  }
+  editor.setValue(ex.code);
+  inputEditor.value = ex.input || "";
+  localStorage.setItem(SAVED_INPUT_KEY_PREFIX + currentLang, inputEditor.value);
+  updateSignatureHint();
+  e.target.value = "";
+  resetTrace();
+});
+
+/* =========================================================================
+ * Run handler
+ * ========================================================================= */
+let trace = [];
+let stepIdx = 0;
+let executionError = null;
+
+runBtn.addEventListener("click", runCode);
+
+async function runCode() {
+  stopPlaying();
+  runBtn.disabled = true;
+  try {
+    if (currentLang === "python") {
+      await runPython();
+    } else if (currentLang === "cpp") {
+      await runCpp();
+    }
+  } finally {
+    runBtn.disabled = false;
+  }
+}
+
+// Wrap user code with auto-generated test if a Solution method + input are
+// present. Returns { fullCode, userLineCount } — userLineCount is the number
+// of lines of user-typed code, used to filter generated steps from the trace.
+function buildRunnableCode(userCode, lang) {
+  const inputText = inputEditor.value;
+  const sig = lang === "python" ? parsePythonSignature(userCode) : parseCppSignature(userCode);
+  const userLineCount = userCode.split("\n").length;
+
+  // C++: if user wrote their own main, don't auto-gen
+  if (lang === "cpp" && hasCppMain(userCode)) {
+    return { fullCode: userCode, userLineCount };
+  }
+  // No Solution class detected, or no input typed → run as-is
+  if (!sig || !inputText.trim()) {
+    return { fullCode: userCode, userLineCount };
+  }
+
+  const values = parseInputLines(inputText);  // throws on parse error
+  if (values.length !== sig.params.length) {
+    throw new Error(`需要 ${sig.params.length} 个输入（${sig.params.map(p => p.name).join(", ")}），但只提供了 ${values.length} 个`);
+  }
+  const testCode = lang === "python"
+    ? generatePythonTest(sig, values)
+    : generateCppMain(sig, values);
+  return { fullCode: userCode + "\n" + testCode, userLineCount };
+}
+
+async function runPython() {
+  await ensurePyodide();
+  setStatus("正在执行…");
+  const userCode = editor.getValue();
+  let fullCode, userLineCount;
+  try {
+    ({ fullCode, userLineCount } = buildRunnableCode(userCode, "python"));
+  } catch (e) {
+    setStatus("输入错误：" + e.message, "error");
+    return;
+  }
+  await new Promise((r) => setTimeout(r, 30));  // let UI paint
+  try {
+    pyodide.globals.set("__user_code__", fullCode);
+    pyodide.runPython("__result__ = run_user_code(__user_code__)");
+    const raw = pyodide.globals.get("__result__");
+    const result = raw.toJs({ dict_converter: Object.fromEntries });
+    raw.destroy();
+    // Filter out steps from the auto-generated test section
+    if (userLineCount && result.trace) {
+      result.trace = result.trace.filter(s => (s.lineno || 0) <= userLineCount);
+    }
+    trace = result.trace || [];
+    executionError = result.error || null;
+    onTraceReady(result);
+  } catch (e) {
+    setStatus("运行时错误: " + e.message, "error");
+    console.error(e);
+  }
+}
+
+async function runCpp() {
+  setStatus("正在编译并单步执行…");
+  const userCode = editor.getValue();
+  let fullCode, userLineCount;
+  try {
+    ({ fullCode, userLineCount } = buildRunnableCode(userCode, "cpp"));
+  } catch (e) {
+    setStatus("输入错误：" + e.message, "error");
+    return;
+  }
+  try {
+    const r = await fetch(CPP_SERVER + "/run_cpp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: fullCode, user_line_count: userLineCount }),
+    });
+    if (!r.ok) throw new Error("server returned " + r.status);
+    const result = await r.json();
+    trace = result.trace || [];
+    executionError = result.error || null;
+    onTraceReady(result);
+  } catch (e) {
+    cppServerOk = false;
+    setStatus("无法连接 C++ 服务 — 在仓库目录运行 ./run_cpp_server.sh", "error");
+    trace = [];
+    executionError = {
+      type: "ConnectionError",
+      message: "无法连接到 " + CPP_SERVER +
+               "\n\n请在 leetcode 目录里运行：\n    ./run_cpp_server.sh\n    或\n    xcrun python3 cpp_server.py\n\n详细错误：" + e.message,
+      lineno: 0,
+    };
+    onTraceReady({ trace: [], output: "", error: executionError });
+  }
+}
+
+// Kick off the right runtime for the saved language
+switchLanguage(currentLang, { force: true });
+
+function onTraceReady(result) {
+  document.getElementById("stepTotal").textContent = trace.length;
+  document.getElementById("scrubber").max = Math.max(0, trace.length - 1);
+  document.getElementById("scrubber").value = 0;
+
+  // Output (final, kept always shown)
+  document.getElementById("outputView").textContent = result.output || "";
+
+  if (trace.length === 0) {
+    if (executionError) {
+      setStatus(`${executionError.type}: ${executionError.message}`, "error");
+      showError(executionError);
+    } else {
+      setStatus("没有可追踪的语句（代码可能为空）", "");
+    }
+    stepIdx = 0;
+    renderEmpty();
+    return;
+  }
+
+  const limited = trace[trace.length - 1].event === "limit";
+  let msg = `${trace.length} 步`;
+  if (limited) msg += "（已截断到 5000 步）";
+  if (executionError) msg += ` — ${executionError.type}`;
+  setStatus(msg, executionError ? "error" : "ok");
+
+  stepIdx = 0;
+  showStep(0);
+}
+
+function resetTrace() {
+  stopPlaying();
+  trace = [];
+  stepIdx = 0;
+  executionError = null;
+  document.getElementById("stepTotal").textContent = "0";
+  document.getElementById("stepCurrent").textContent = "0";
+  document.getElementById("scrubber").max = 0;
+  document.getElementById("scrubber").value = 0;
+  document.getElementById("outputView").textContent = "";
+  clearLineHighlights();
+  renderEmpty();
+  setStatus("就绪", "ok");
+}
+
+function renderEmpty() {
+  document.getElementById("variablesView").innerHTML = '<div class="empty">运行代码后在此查看</div>';
+  document.getElementById("dataStructuresView").innerHTML = '<div class="empty">自动识别数组 / 字典 / 链表 / 树等</div>';
+  document.getElementById("callStackView").innerHTML = '<div class="empty">—</div>';
+}
+
+function showError(err) {
+  const banner = document.createElement("div");
+  banner.className = "error-banner";
+  banner.textContent = `${err.type}（第 ${err.lineno} 行）: ${err.message}`;
+  document.getElementById("variablesView").innerHTML = "";
+  document.getElementById("variablesView").appendChild(banner);
+  if (err.lineno > 0) {
+    editor.addLineClass(err.lineno - 1, "background", "error-line");
+  }
+}
+
+/* =========================================================================
+ * Rendering: one step
+ * ========================================================================= */
+function clearLineHighlights() {
+  editor.eachLine((line) => {
+    editor.removeLineClass(line, "background", "current-line");
+    editor.removeLineClass(line, "background", "returned-line");
+    editor.removeLineClass(line, "background", "error-line");
+  });
+}
+
+function showStep(idx) {
+  if (!trace.length) return;
+  idx = Math.max(0, Math.min(idx, trace.length - 1));
+  stepIdx = idx;
+  const step = trace[idx];
+  const prev = idx > 0 ? trace[idx - 1] : null;
+
+  document.getElementById("stepCurrent").textContent = idx + 1;
+  document.getElementById("scrubber").value = idx;
+
+  clearLineHighlights();
+  if (step.lineno > 0) {
+    const cls = step.event === "return" ? "returned-line" : "current-line";
+    editor.addLineClass(step.lineno - 1, "background", cls);
+    // Scroll line into view
+    editor.scrollIntoView({ line: step.lineno - 1, ch: 0 }, 80);
+  }
+
+  // Error on last step?
+  if (idx === trace.length - 1 && executionError) {
+    if (executionError.lineno > 0) {
+      editor.addLineClass(executionError.lineno - 1, "background", "error-line");
+    }
+  }
+
+  renderVariables(step, prev);
+  renderDataStructures(step, prev);
+  renderCallStack(step);
+  renderOutput(step);
+}
+
+function renderOutput(step) {
+  // Keep showing final output at all times so user can compare
+  // But we could show output up to this step instead:
+  document.getElementById("outputView").textContent = step.output || "";
+}
+
+/* ---------------- variables panel ---------------- */
+function renderVariables(step, prev) {
+  const view = document.getElementById("variablesView");
+  view.innerHTML = "";
+
+  const topFrame = step.stack[0];
+  if (!topFrame) {
+    view.innerHTML = '<div class="empty">—</div>';
+    return;
+  }
+
+  const prevLocals = (prev && prev.stack[0] && prev.stack[0].function === topFrame.function)
+    ? prev.stack[0].locals
+    : {};
+
+  const entries = Object.entries(topFrame.locals);
+  if (entries.length === 0) {
+    view.innerHTML = '<div class="empty">(无)</div>';
+  }
+
+  for (const [name, val] of entries) {
+    const row = document.createElement("div");
+    row.className = "var-row";
+    if (!deepEq(val, prevLocals[name])) {
+      row.classList.add("changed");
+    }
+    const nameEl = document.createElement("span");
+    nameEl.className = "var-name";
+    nameEl.textContent = name;
+    const eqEl = document.createElement("span");
+    eqEl.textContent = "=";
+    eqEl.style.color = "var(--fg-dim)";
+    const valEl = document.createElement("span");
+    valEl.className = "var-value";
+    valEl.innerHTML = formatInline(val);
+    row.appendChild(nameEl);
+    row.appendChild(eqEl);
+    row.appendChild(valEl);
+    view.appendChild(row);
+  }
+
+  if (step.event === "return" && step.return_value) {
+    const row = document.createElement("div");
+    row.className = "var-row changed";
+    row.innerHTML = `<span class="var-name" style="color:var(--accent-2)">↩ return</span> <span style="color:var(--fg-dim)">→</span> <span class="var-value">${formatInline(step.return_value)}</span>`;
+    view.appendChild(row);
+  }
+  if (step.event === "exception" && step.exc) {
+    const row = document.createElement("div");
+    row.className = "var-row";
+    row.style.color = "var(--red)";
+    row.textContent = "⚠ exception: " + step.exc;
+    view.appendChild(row);
+  }
+}
+
+function deepEq(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/* ---------------- inline value formatter ---------------- */
+function formatInline(val) {
+  if (!val) return '<span class="t-none">?</span>';
+  switch (val.type) {
+    case "None": return '<span class="t-none">None</span>';
+    case "bool": return `<span class="t-bool">${val.value}</span>`;
+    case "int": return `<span class="t-int">${val.value}</span>`;
+    case "float": return `<span class="t-float">${val.value}</span>`;
+    case "str": return `<span class="t-str">"${escapeHtml(val.value)}"</span>`;
+    case "list": {
+      const inner = val.items.map(formatInline).join(", ");
+      return `[${inner}${val.truncated ? `, …(${val.length})` : ""}]`;
+    }
+    case "tuple": {
+      const inner = val.items.map(formatInline).join(", ");
+      return `(${inner})`;
+    }
+    case "set": {
+      const inner = val.items.map(formatInline).join(", ");
+      return `{${inner}}`;
+    }
+    case "dict": {
+      const inner = val.items.map(([k, v]) => `${formatInline(k)}: ${formatInline(v)}`).join(", ");
+      return `{${inner}}`;
+    }
+    case "linkedlist": {
+      if (val.nodes.length === 0) return '<span class="t-none">None</span>';
+      const tail = val.cycle ? " ↺" : " → null";
+      return `<span class="t-obj">${val.nodes.map(formatInline).join(" → ")}${tail}</span>`;
+    }
+    case "tree": {
+      return `<span class="t-obj">TreeNode(…)</span>`;
+    }
+    case "object": {
+      if (val.fields && val.fields.length) {
+        const fs = val.fields.map(([k, v]) => `${k}=${formatInline(v)}`).join(", ");
+        return `<span class="t-obj">${val.class}(${fs})</span>`;
+      }
+      return `<span class="t-obj">${val.class}${val.repr ? " " + escapeHtml(val.repr) : ""}</span>`;
+    }
+    case "cycle": return '<span class="t-none">&lt;cycle&gt;</span>';
+    case "trunc": return '<span class="t-none">…</span>';
+  }
+  return JSON.stringify(val);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+/* ---------------- data structures panel ---------------- */
+function renderDataStructures(step, prev) {
+  const view = document.getElementById("dataStructuresView");
+  view.innerHTML = "";
+
+  const topFrame = step.stack[0];
+  if (!topFrame) {
+    view.innerHTML = '<div class="empty">—</div>';
+    return;
+  }
+
+  const locals = topFrame.locals;
+  const prevLocals = (prev && prev.stack[0] && prev.stack[0].function === topFrame.function)
+    ? prev.stack[0].locals
+    : {};
+
+  // Collect index-like ints by variable name
+  const indexVars = {};
+  for (const [name, val] of Object.entries(locals)) {
+    if (val.type === "int" && val.value >= 0 && val.value < 10000) {
+      indexVars[name] = val.value;
+    }
+  }
+
+  let renderedAny = false;
+  for (const [name, val] of Object.entries(locals)) {
+    const card = makeCard(name, val, indexVars, name, prevLocals[name]);
+    if (card) {
+      view.appendChild(card);
+      renderedAny = true;
+    }
+  }
+
+  // Also include 'self' fields if present (Solution instance, etc.)
+  if (locals.self && locals.self.type === "object" && locals.self.fields) {
+    for (const [k, v] of locals.self.fields) {
+      const card = makeCard(`self.${k}`, v, indexVars, k);
+      if (card) {
+        view.appendChild(card);
+        renderedAny = true;
+      }
+    }
+  }
+
+  if (!renderedAny) {
+    view.innerHTML = '<div class="empty">(无可视化对象)</div>';
+  }
+}
+
+function makeCard(name, val, indexVars, baseName, prevVal) {
+  if (!val) return null;
+  const showTypes = new Set(["list", "tuple", "dict", "set", "linkedlist", "tree"]);
+  if (!showTypes.has(val.type)) return null;
+
+  const card = document.createElement("div");
+  card.className = "viz-card";
+
+  const header = document.createElement("h4");
+  header.textContent = name;
+  const tag = document.createElement("span");
+  tag.className = "type-tag";
+  const sub = val.subtype;  // "vector", "queue", "stack", "deque", "array", "list", "priority_queue"
+  let tagText = val.type;
+  const len = val.length != null ? val.length : (val.items ? val.items.length : 0);
+  if (val.type === "list" && val.items.length > 0 && val.items.every(x => x && x.type === "list")) {
+    tagText = `${sub || "list"} (2D, ${len})`;
+  } else if (val.type === "list") {
+    tagText = `${sub || "list"}[${len}]`;
+  } else if (val.type === "tuple") {
+    tagText = `tuple(${len})`;
+  } else if (val.type === "dict") {
+    tagText = `dict{${val.length}}`;
+  } else if (val.type === "set") {
+    tagText = `set{${val.length}}`;
+  } else if (val.type === "linkedlist") {
+    tagText = `linkedlist[${val.nodes.length}${val.cycle ? "↺" : ""}]`;
+  } else if (val.type === "tree") {
+    tagText = "tree";
+  }
+  tag.textContent = tagText;
+  header.appendChild(tag);
+  card.appendChild(header);
+
+  let body;
+  if (val.type === "list" && val.items.length > 0 && val.items.every(x => x && x.type === "list")) {
+    body = renderGrid(val, indexVars);
+  } else if (val.type === "list" || val.type === "tuple") {
+    body = renderArray(val, baseName, indexVars, prevVal);
+  } else if (val.type === "dict") {
+    body = renderDict(val, prevVal);
+  } else if (val.type === "set") {
+    body = renderSet(val, prevVal);
+  } else if (val.type === "linkedlist") {
+    body = renderLinkedList(val);
+  } else if (val.type === "tree") {
+    body = renderTree(val);
+  }
+  if (body) card.appendChild(body);
+  return card;
+}
+
+/* renderers */
+function renderArray(val, varName, indexVars, prevVal) {
+  const container = document.createElement("div");
+  container.className = "arr-container";
+
+  const cells = document.createElement("div");
+  cells.className = "arr-cells";
+  const indices = document.createElement("div");
+  indices.className = "arr-indices";
+  const pointers = document.createElement("div");
+  pointers.className = "arr-pointers";
+
+  const pointersAt = {};
+  for (const [pname, pval] of Object.entries(indexVars)) {
+    if (pname === varName) continue;
+    if (pval >= 0 && pval < val.items.length) {
+      (pointersAt[pval] ||= []).push(pname);
+    }
+  }
+
+  const prevItems = (prevVal && prevVal.type === "list") ? prevVal.items : [];
+
+  val.items.forEach((item, i) => {
+    const cell = document.createElement("div");
+    cell.className = "arr-cell";
+    if (!deepEq(item, prevItems[i])) cell.classList.add("changed");
+    cell.innerHTML = formatInline(item);
+    cells.appendChild(cell);
+
+    const idx = document.createElement("div");
+    idx.className = "arr-index";
+    idx.textContent = i;
+    indices.appendChild(idx);
+
+    const ptr = document.createElement("div");
+    ptr.className = "arr-pointer";
+    if (pointersAt[i]) {
+      ptr.innerHTML = `<span class="arrow">▲</span><br>${pointersAt[i].join(",")}`;
+    }
+    pointers.appendChild(ptr);
+  });
+
+  if (val.truncated) {
+    const ell = document.createElement("div");
+    ell.className = "arr-cell";
+    ell.textContent = "…";
+    cells.appendChild(ell);
+  }
+
+  container.appendChild(cells);
+  container.appendChild(indices);
+  container.appendChild(pointers);
+  return container;
+}
+
+function renderGrid(val, indexVars) {
+  const table = document.createElement("table");
+  table.className = "grid-table";
+
+  const rows = val.items;
+  const ncols = Math.max(0, ...rows.map(r => r.type === "list" ? r.items.length : 0));
+
+  // Try to identify (r, c) pointer pairs
+  let rowPtr = null, colPtr = null;
+  const candidates = Object.entries(indexVars);
+  // Heuristic: take a common (r/i, c/j) naming
+  const rowNames = ["r", "row", "i", "x"];
+  const colNames = ["c", "col", "j", "y"];
+  for (const [n, v] of candidates) {
+    if (rowPtr === null && rowNames.includes(n) && v < rows.length) rowPtr = { name: n, idx: v };
+    if (colPtr === null && colNames.includes(n) && v < ncols) colPtr = { name: n, idx: v };
+  }
+
+  // Column header
+  if (ncols > 0) {
+    const tr = document.createElement("tr");
+    const corner = document.createElement("td");
+    corner.className = "grid-row-label";
+    tr.appendChild(corner);
+    for (let c = 0; c < ncols; c++) {
+      const td = document.createElement("td");
+      td.className = "grid-col-label";
+      td.textContent = c;
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  }
+
+  rows.forEach((row, r) => {
+    const tr = document.createElement("tr");
+    const label = document.createElement("td");
+    label.className = "grid-row-label";
+    label.textContent = r;
+    tr.appendChild(label);
+
+    if (row.type === "list") {
+      row.items.forEach((cell, c) => {
+        const td = document.createElement("td");
+        if (cell.type === "int" && cell.value === 0) td.classList.add("zero");
+        td.innerHTML = formatInline(cell);
+        if (rowPtr && colPtr && rowPtr.idx === r && colPtr.idx === c) {
+          td.style.outline = "2px solid var(--accent-2)";
+          td.style.outlineOffset = "-2px";
+        } else if (rowPtr && rowPtr.idx === r && !colPtr) {
+          td.style.background = "rgba(245, 194, 231, 0.10)";
+        } else if (colPtr && colPtr.idx === c && !rowPtr) {
+          td.style.background = "rgba(245, 194, 231, 0.10)";
+        }
+        tr.appendChild(td);
+      });
+    }
+    table.appendChild(tr);
+  });
+  return table;
+}
+
+function renderDict(val, prevVal) {
+  if (val.items.length === 0) {
+    const div = document.createElement("div");
+    div.className = "empty";
+    div.textContent = "{}";
+    return div;
+  }
+  const prevMap = new Map();
+  if (prevVal && prevVal.type === "dict") {
+    for (const [k, v] of prevVal.items) {
+      prevMap.set(JSON.stringify(k), v);
+    }
+  }
+  const table = document.createElement("table");
+  table.className = "dict-table";
+  for (const [k, v] of val.items) {
+    const tr = document.createElement("tr");
+    const keyStr = JSON.stringify(k);
+    const oldV = prevMap.get(keyStr);
+    const changed = !oldV || !deepEq(v, oldV);
+    if (changed) {
+      tr.style.background = "var(--changed)";
+    }
+    tr.innerHTML = `<td>${formatInline(k)}</td><td>→</td><td>${formatInline(v)}</td>`;
+    table.appendChild(tr);
+  }
+  return table;
+}
+
+function renderSet(val, prevVal) {
+  if (val.items.length === 0) {
+    const div = document.createElement("div");
+    div.className = "empty";
+    div.textContent = "∅";
+    return div;
+  }
+  const prevSet = new Set();
+  if (prevVal && prevVal.type === "set") {
+    for (const x of prevVal.items) prevSet.add(JSON.stringify(x));
+  }
+  const div = document.createElement("div");
+  div.className = "set-container";
+  for (const item of val.items) {
+    const cell = document.createElement("div");
+    cell.className = "set-cell";
+    if (!prevSet.has(JSON.stringify(item))) {
+      cell.style.background = "var(--changed)";
+    }
+    cell.innerHTML = formatInline(item);
+    div.appendChild(cell);
+  }
+  return div;
+}
+
+function renderLinkedList(val) {
+  const div = document.createElement("div");
+  div.className = "ll-container";
+  if (val.nodes.length === 0) {
+    div.innerHTML = '<span class="ll-null">None</span>';
+    return div;
+  }
+  val.nodes.forEach((node, i) => {
+    if (i > 0) {
+      const arrow = document.createElement("div");
+      arrow.className = "ll-arrow";
+      arrow.textContent = "→";
+      div.appendChild(arrow);
+    }
+    const cell = document.createElement("div");
+    cell.className = "ll-node";
+    cell.innerHTML = formatInline(node);
+    div.appendChild(cell);
+  });
+  const tail = document.createElement("div");
+  if (val.cycle) {
+    tail.className = "ll-cycle";
+    tail.textContent = "↺ cycle";
+  } else {
+    tail.className = "ll-null";
+    tail.textContent = "→ null";
+  }
+  div.appendChild(tail);
+  return div;
+}
+
+function renderTree(val) {
+  if (!val.tree) {
+    const div = document.createElement("div");
+    div.className = "empty";
+    div.textContent = "None";
+    return div;
+  }
+  const NODE_R = 16;
+  const H_GAP = 14;
+  const V_GAP = 50;
+
+  // First pass: compute subtree widths
+  function widthOf(node) {
+    if (!node) return 0;
+    const lw = widthOf(node.left);
+    const rw = widthOf(node.right);
+    const own = NODE_R * 2 + H_GAP;
+    return Math.max(own, lw + rw);
+  }
+
+  // Second pass: assign x positions
+  const positioned = [];
+  const edges = [];
+  function layout(node, xMin, depth) {
+    if (!node) return null;
+    const lw = widthOf(node.left);
+    const rw = widthOf(node.right);
+    const myX = xMin + Math.max(lw, NODE_R + H_GAP / 2);
+    const myY = depth * V_GAP + NODE_R + 8;
+    const me = { x: myX, y: myY, val: node.val };
+    positioned.push(me);
+    const left = layout(node.left, xMin, depth + 1);
+    if (left) edges.push([me, left]);
+    const right = layout(node.right, myX + Math.max(NODE_R, rw - rw / 2), depth + 1);
+    // Simpler: position right relative to myX
+    if (right) edges.push([me, right]);
+    return me;
+  }
+  // Reset for simpler layout: do an in-order x assignment
+  positioned.length = 0;
+  edges.length = 0;
+  let nextX = NODE_R + 8;
+  function inorder(node, depth) {
+    if (!node) return null;
+    const left = inorder(node.left, depth + 1);
+    const me = {
+      x: nextX,
+      y: depth * V_GAP + NODE_R + 8,
+      val: node.val,
+    };
+    positioned.push(me);
+    nextX += NODE_R * 2 + H_GAP;
+    if (left) edges.push([me, left]);
+    const right = inorder(node.right, depth + 1);
+    if (right) edges.push([me, right]);
+    return me;
+  }
+  inorder(val.tree, 0);
+
+  const maxX = Math.max(...positioned.map(n => n.x)) + NODE_R + 8;
+  const maxY = Math.max(...positioned.map(n => n.y)) + NODE_R + 8;
+
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("width", maxX);
+  svg.setAttribute("height", maxY);
+  svg.setAttribute("class", "tree-svg");
+
+  for (const [a, b] of edges) {
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", a.x);
+    line.setAttribute("y1", a.y);
+    line.setAttribute("x2", b.x);
+    line.setAttribute("y2", b.y);
+    line.setAttribute("class", "tree-edge");
+    svg.appendChild(line);
+  }
+  for (const n of positioned) {
+    const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c.setAttribute("cx", n.x);
+    c.setAttribute("cy", n.y);
+    c.setAttribute("r", NODE_R);
+    c.setAttribute("class", "tree-node");
+    svg.appendChild(c);
+
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    t.setAttribute("x", n.x);
+    t.setAttribute("y", n.y + 4);
+    t.setAttribute("text-anchor", "middle");
+    t.setAttribute("class", "tree-node-text");
+    t.textContent = treeNodeLabel(n.val);
+    svg.appendChild(t);
+  }
+  return svg;
+}
+function treeNodeLabel(val) {
+  if (!val) return "?";
+  if (val.type === "int" || val.type === "float" || val.type === "bool") return String(val.value);
+  if (val.type === "str") return `"${val.value}"`;
+  if (val.type === "None") return "ø";
+  return "?";
+}
+
+/* ---------------- call stack panel ---------------- */
+function renderCallStack(step) {
+  const view = document.getElementById("callStackView");
+  view.innerHTML = "";
+  if (!step.stack.length) {
+    view.innerHTML = '<div class="empty">—</div>';
+    return;
+  }
+  step.stack.forEach((frame, i) => {
+    const div = document.createElement("div");
+    div.className = "stack-frame" + (i === 0 ? " current" : "");
+    const fnDisplay = frame.function === "<module>" ? "(模块)" : frame.function + "()";
+    const header = document.createElement("div");
+    header.className = "stack-frame-header";
+    header.textContent = fnDisplay;
+    const lineEl = document.createElement("div");
+    lineEl.className = "stack-frame-line";
+    lineEl.textContent = `行 ${frame.lineno}`;
+    div.appendChild(header);
+    div.appendChild(lineEl);
+
+    // Show a one-line locals summary for non-top frames
+    if (i > 0) {
+      const names = Object.keys(frame.locals).filter(n => n !== "self").slice(0, 4);
+      if (names.length) {
+        const loc = document.createElement("div");
+        loc.className = "stack-frame-locals";
+        loc.textContent = names.map(n => `${n}=${shortVal(frame.locals[n])}`).join(", ");
+        div.appendChild(loc);
+      }
+    }
+    view.appendChild(div);
+  });
+}
+
+function shortVal(val) {
+  if (!val) return "?";
+  switch (val.type) {
+    case "None": return "None";
+    case "bool": case "int": case "float": return String(val.value);
+    case "str": return `"${val.value.length > 12 ? val.value.slice(0, 12) + "…" : val.value}"`;
+    case "list": return `[${val.length || val.items.length}]`;
+    case "tuple": return `(${val.length || val.items.length})`;
+    case "dict": return `{${val.length}}`;
+    case "set": return `{${val.length}}`;
+    case "linkedlist": return `LL[${val.nodes.length}]`;
+    case "tree": return `Tree`;
+    case "object": return val.class;
+  }
+  return "?";
+}
+
+/* =========================================================================
+ * Controls
+ * ========================================================================= */
+document.getElementById("firstBtn").addEventListener("click", () => showStep(0));
+document.getElementById("prevBtn").addEventListener("click", () => showStep(stepIdx - 1));
+document.getElementById("nextBtn").addEventListener("click", () => showStep(stepIdx + 1));
+document.getElementById("lastBtn").addEventListener("click", () => showStep(trace.length - 1));
+
+document.getElementById("scrubber").addEventListener("input", (e) => {
+  stopPlaying();
+  showStep(parseInt(e.target.value, 10));
+});
+
+let playTimer = null;
+const playBtn = document.getElementById("playBtn");
+playBtn.addEventListener("click", () => {
+  if (playTimer) {
+    stopPlaying();
+  } else {
+    startPlaying();
+  }
+});
+
+function startPlaying() {
+  if (!trace.length || stepIdx >= trace.length - 1) {
+    if (trace.length) showStep(0);
+  }
+  const speed = parseInt(document.getElementById("speedSelect").value, 10);
+  playBtn.textContent = "⏸";
+  playTimer = setInterval(() => {
+    if (stepIdx >= trace.length - 1) {
+      stopPlaying();
+      return;
+    }
+    showStep(stepIdx + 1);
+  }, speed);
+}
+function stopPlaying() {
+  if (playTimer) {
+    clearInterval(playTimer);
+    playTimer = null;
+  }
+  playBtn.textContent = "▶";
+}
+
+document.getElementById("speedSelect").addEventListener("change", () => {
+  if (playTimer) { stopPlaying(); startPlaying(); }
+});
+
+// Keyboard shortcuts (when editor isn't focused)
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "TEXTAREA" || e.target.closest(".CodeMirror")) return;
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (!trace.length) return;
+  switch (e.key) {
+    case "ArrowLeft": showStep(stepIdx - 1); e.preventDefault(); break;
+    case "ArrowRight": showStep(stepIdx + 1); e.preventDefault(); break;
+    case "Home": showStep(0); e.preventDefault(); break;
+    case "End": showStep(trace.length - 1); e.preventDefault(); break;
+    case " ": playTimer ? stopPlaying() : startPlaying(); e.preventDefault(); break;
+  }
+});
+
+// Cmd/Ctrl + Enter to run from editor
+editor.setOption("extraKeys", {
+  "Cmd-Enter": runCode,
+  "Ctrl-Enter": runCode,
+});
+</script>
+</body>
+</html>

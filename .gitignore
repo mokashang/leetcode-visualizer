@@ -1,0 +1,8 @@
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Local Claude Code config (not portable across machines)
+.claude/launch.json
